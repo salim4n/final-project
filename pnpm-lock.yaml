@@ -26,6 +26,9 @@ importers:
       hono:
         specifier: 4.13.24
         version: 4.13.24
+      langchain:
+        specifier: 1.6.9
+        version: 1.6.9(@langchain/core@1.5.1(openai@7.71.0(zod@4.6.7)))(openai@7.71.0(zod@4.6.7))
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -526,6 +529,12 @@ packages:
 
   js-tokens@9.0.1:
     resolution: {integrity: sha512-mxa9E9ITFOt0ban3j6L5MpjwegGz6lBQmM1IJkWeBZGcMxto50+eWdjC/52xDbS2vy0k7vIMK0Fe2wfL9OQSpQ==}
+
+  langchain@1.6.9:
+    resolution: {integrity: sha512-1CNFhCU3Tklpiajo3yOIYjjjjz1l2CTkx6AC56XuYyn5lLp1TDPP4lTzRXwJhOMy+dJ+H4ybSGVYeHx+h5Icgg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@langchain/core': ^1.5.1
 
   langsmith@0.14.6:
     resolution: {integrity: sha512-vlYnp0jO4Y2nprLEw7tCDmrChOGkQm26F+DZAQsA9r8oMyCv+axg8QPVph6bVyK6E+A9vWB8y1DTf4fNUMJWdg==}
@@ -1220,6 +1229,23 @@ snapshots:
       base64-js: 1.5.1
 
   js-tokens@9.0.1: {}
+
+  langchain@1.6.9(@langchain/core@1.5.1(openai@7.71.0(zod@4.6.7)))(openai@7.71.0(zod@4.6.7)):
+    dependencies:
+      '@langchain/core': 1.5.1(openai@7.71.0(zod@4.6.7))
+      '@langchain/langgraph': 1.7.5(@langchain/core@1.5.1(openai@7.71.0(zod@4.6.7)))(zod@4.6.7)
+      '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.1(openai@7.71.0(zod@4.6.7)))
+      langsmith: 0.14.6(openai@7.71.0(zod@4.6.7))
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@modelcontextprotocol/sdk'
+      - '@opentelemetry/api'
+      - '@opentelemetry/exporter-trace-otlp-proto'
+      - '@opentelemetry/sdk-trace-base'
+      - openai
+      - react
+      - react-dom
+      - ws
 
   langsmith@0.14.6(openai@7.71.0(zod@4.6.7)):
     dependencies:

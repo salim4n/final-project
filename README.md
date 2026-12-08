@@ -1,6 +1,6 @@
-# Projet final : un serveur Hono qui parle à un modèle
+# Projet final : un serveur Hono et un agent nutritionnel
 
-Branche `startup`, leçons 8.1 et 8.2.
+Branche `feat/agent`, leçons 8.1 à 8.3.
 
 ## Installer
 
@@ -21,6 +21,8 @@ Mets ta clé dans `.env` (`DEEPSEEK_API_KEY` par défaut). Pas de clé ? Utilise
 | `pnpm m8:serveur:faux` | Le même serveur, avec le faux modèle |
 | `pnpm m8:sse` | Leçon 8.2 : compare `/invoke`, `/stream` et `/sse` (trois appels au vrai modèle) |
 | `pnpm m8:sse:faux` | La même comparaison avec le faux modèle, puis un flux qui casse |
+| `pnpm m8:agent` | Leçon 8.3 : deux conversations avec l'agent, dans le terminal (trois appels au vrai modèle) |
+| `pnpm m8:agent:faux` | Les mêmes conversations avec le faux modèle |
 | `pnpm dev` | Lance le serveur et le relance à chaque changement du code |
 | `pnpm build`, puis `pnpm start` | Compile dans `dist/`, puis lance la version compilée |
 | `pnpm test` | Lance les tests, sans clé ni réseau |
@@ -43,6 +45,24 @@ Sans `q`, une question par défaut est envoyée. Un `q` vide ou de plus de 2 000
 Avec le faux modèle, une question qui contient `PANNE` casse le flux : essaie `/test?q=PANNE`.
 
 `SSE-Guide.md` explique le format SSE et les pièges de `EventSource`.
+
+## L'agent
+
+`agent.ts` contient `CoachAgent`, un coach nutritionnel de démonstration. Il ne remplace pas un professionnel de santé. Aucune route ne l'utilise encore : lance-le avec `pnpm m8:agent`.
+
+`invoke(message, threadId)` rend un de ces deux résultats :
+
+- `{ status: "response", text }` : l'agent a répondu.
+- `{ status: "approval", toolCalls }` : il demande un ou plusieurs outils et attend. Rien n'est exécuté.
+
+Un message envoyé pendant l'attente est refusé (`PublicError`, statut 409) et l'historique ne change pas. Approuver ou refuser un outil vient à la leçon 8.4.
+
+`threadId` sépare les conversations. Deux limites à connaître :
+
+- La mémoire est dans le programme : elle disparaît au redémarrage.
+- L'identifiant de fil n'est pas une autorisation. Qui le connaît peut lire et continuer la conversation.
+
+Les outils sont dans `lib/tools/`. Les bornes du profil (âge, poids, taille, activité) sont dans `lib/tools/types.ts`. Elles écartent les erreurs de saisie, ce ne sont pas des seuils médicaux.
 
 ## Variables
 
