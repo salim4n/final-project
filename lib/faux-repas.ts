@@ -1,10 +1,14 @@
 import type { FakeAnswer, FakeMessage } from "./faux-scenarios.js";
 import type { DailyMeals, GroceryList, Meal } from "./tools/meals.js";
 
-// Leçon 8.5 : les repas du faux modèle. Les plats sont écrits d'avance ; seules les calories suivent la demande.
+// Leçons 8.5 et 8.6 : les repas du faux modèle. Les plats sont écrits d'avance ; seules les calories suivent la demande.
 
-// Un message qui contient ce mot obtient des repas sans dîner : le contrôle les refuse
+// Un message à l'agent qui contient ce mot obtient des repas sans dîner : le contrôle les refuse.
+// Dans les intolérances d'un profil (8.6), il fait échouer le jeudi seulement.
 export const INCOMPLETE_WORD = "INCOMPLET";
+
+// Durées simulées du graphe, différentes par jour pour que le parallèle se voie
+const DAY_DELAYS: Record<string, number> = { lundi: 900, mardi: 600, mercredi: 800, jeudi: 300, vendredi: 700, samedi: 500, dimanche: 1000 };
 
 // L'agent : il demande les repas, puis les courses si le message en parle
 export function answerAboutMeals(messages: FakeMessage[]): FakeAnswer | undefined {
@@ -47,10 +51,11 @@ export function answerAboutMeals(messages: FakeMessage[]): FakeAnswer | undefine
 // L'appel interne d'un outil : il rend du JSON
 export function answerInJson(content: string): FakeAnswer {
   const data = JSON.parse(content.replace(/^<donnees>|<\/donnees>$/g, ""));
-  if (data.mealPlan) return { text: JSON.stringify(groceryList) };
+  if (data.mealPlan) return { text: JSON.stringify(makeGroceryList(Math.ceil(data.mealPlan.length / 3))) };
 
+  const [day, theme] = (data.theme ?? "").split(", "); // le graphe donne « lundi, cuisine française »
   const meal = (name: string, share: number, ingredients: string[]): Meal => ({
-    name: `${name} (faux modèle)`,
+    name: `${name}${theme ? `, ${theme}` : ""} (faux modèle)`,
     description: "Cuire les ingrédients, assaisonner, servir.",
     calories: Math.round(data.totalCalories * share),
     macros: {
@@ -63,17 +68,18 @@ export function answerInJson(content: string): FakeAnswer {
   const breakfast = data.includeBreakfast ? meal("Compote et amandes", 0.2, ["200 g de pommes", "30 g d'amandes"]) : undefined;
   const lunch = meal("Riz aux lentilles", breakfast ? 0.4 : 0.5, ["80 g de riz", "100 g de lentilles"]);
   const dinner = meal("Tofu aux courgettes", breakfast ? 0.4 : 0.5, ["150 g de tofu", "250 g de courgettes"]);
-  const incomplete = data.mealsAlreadyUsed.includes(INCOMPLETE_WORD);
-  return { text: JSON.stringify({ dailyPlan: { breakfast, lunch, dinner: incomplete ? undefined : dinner } }) };
+  const incomplete = data.mealsAlreadyUsed.includes(INCOMPLETE_WORD) || (day === "jeudi" && data.intolerances.includes(INCOMPLETE_WORD));
+  return { text: JSON.stringify({ dailyPlan: { breakfast, lunch, dinner: incomplete ? undefined : dinner } }), delayMs: DAY_DELAYS[day] };
 }
 
-const groceryList: GroceryList = {
+// Les quantités d'un jour, multipliées par le nombre de jours (trois repas par jour)
+const makeGroceryList = (days: number): GroceryList => ({
   groceryList: {
-    fruitsEtLegumes: [{ name: "courgettes", quantity: 250, unit: "g" }, { name: "pommes", quantity: 200, unit: "g" }],
+    fruitsEtLegumes: [{ name: "courgettes", quantity: 250 * days, unit: "g" }, { name: "pommes", quantity: 200 * days, unit: "g" }],
     viandesEtPoissons: [],
     produitsLaitiers: [],
-    feculentsEtCereales: [{ name: "riz", quantity: 80, unit: "g" }, { name: "lentilles", quantity: 100, unit: "g" }],
-    epicerie: [{ name: "tofu", quantity: 150, unit: "g" }, { name: "amandes", quantity: 30, unit: "g" }],
+    feculentsEtCereales: [{ name: "riz", quantity: 80 * days, unit: "g" }, { name: "lentilles", quantity: 100 * days, unit: "g" }],
+    epicerie: [{ name: "tofu", quantity: 150 * days, unit: "g" }, { name: "amandes", quantity: 30 * days, unit: "g" }],
     condimentsEtEpices: [],
   },
-};
+});

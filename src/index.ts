@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
+import { z } from "zod";
 import { CoachAgent, type AgentResult } from "../agent.js";
 import { config } from "../config.js";
+import { nutritionGraph } from "../graph.js";
 import { chatPage } from "../lib/chat-page.js";
 import { PublicError, toPublicError } from "../lib/errors.js";
-import { createChatModel, describeModel } from "../lib/model.js";
-import { ContinueBody, CreateBody, DecisionsBody, MAX_LENGTH, readBody } from "../lib/requests.js";
+import { createChatModel, describeModel, requireApiKey } from "../lib/model.js";
+import { ContinueBody, CreateBody, DecisionsBody, MAX_LENGTH, readBody, readProfile } from "../lib/requests.js";
 import { parsePort, runIfMain, startServer } from "../lib/server.js";
 import { testPage } from "../lib/test-page.js";
+import { Profile } from "../lib/tools/types.js";
 
 export const app = new Hono();
 
@@ -55,6 +58,9 @@ POST /stream-agent-sse           nouvelle conversation
 POST /continue-stream-agent-sse  message suivant
 POST /approve-tools              décisions sur les outils demandés
 GET  /agent-state?threadId=...   état d'une conversation
+
+POST /nutrition-plan          plan d'une semaine, en JSON (peut durer plus d'une minute)
+GET  /nutrition-plan/example  un profil d'exemple et les limites
 `),
 );
 
@@ -154,6 +160,31 @@ app.get("/agent-state", async (c) => {
 });
 
 app.get("/chat", (c) => c.html(chatPage));
+
+// --- Le graphe nutritionnel ---------------------------------------------------
+
+// Huit appels au modèle. La réponse part seulement quand le plan est complet et validé.
+// Si le client part, le signal arrête le graphe et les appels en cours.
+app.post("/nutrition-plan", async (c) => {
+  const input = await readProfile(c);
+  requireApiKey();
+  const { finalResponse } = await nutritionGraph.invoke({ input }, { signal: c.req.raw.signal });
+  return c.json(finalResponse);
+});
+
+app.get("/nutrition-plan/example", (c) => {
+  const example: z.infer<typeof Profile> = {
+    gender: "male",
+    age: 30,
+    weight: 75,
+    height: 180,
+    activityLevel: 1.5,
+    objective: "muscleGain",
+    dietType: "none",
+    intolerances: "lactose",
+  };
+  return c.json({ usage: "Envoie example en JSON à POST /nutrition-plan", example, limits: z.toJSONSchema(Profile).properties });
+});
 
 // Erreur avant l'envoi de la réponse : un vrai statut HTTP et un message simple
 app.onError((error, c) => {

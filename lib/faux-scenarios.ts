@@ -7,7 +7,7 @@ export interface FakeMessage {
   content: string;
 }
 
-export type FakeAnswer = { text: string } | { toolCalls: { name: string; args: object }[] };
+export type FakeAnswer = { text: string; delayMs?: number } | { toolCalls: { name: string; args: object }[] };
 
 interface FakeRequest {
   messages: FakeMessage[];

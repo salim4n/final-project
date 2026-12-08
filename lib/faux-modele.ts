@@ -43,7 +43,8 @@ export async function fakeFetch(_url: unknown, init?: RequestInit): Promise<Resp
   const broken = String(body.messages.at(-1).content).includes(BREAK_WORD);
 
   if (!body.stream) {
-    await sleep(DELAY_MS * parts.length, undefined, { signal });
+    const delayMs = "delayMs" in answer ? answer.delayMs : undefined;
+    await sleep(delayMs ?? DELAY_MS * parts.length, undefined, { signal });
     if (broken) return Response.json({ error: { message: "panne simulée" } }, { status: 400 });
     call.sent = parts.length;
     const message = { role: "assistant", content: text, tool_calls: toolCalls };

@@ -13,6 +13,10 @@ export const ActivityLevel = z.number().min(1.2).max(2.4).describe("Niveau d'act
 // Assez large pour accepter le résultat de tout profil permis ci-dessus
 export const Calories = z.number().min(500).max(12000).describe("Calories par jour, en kcal (500 à 12000)");
 
+// Le profil donne les intolérances en texte libre, les repas les veulent en liste : « lactose, gluten » fait deux éléments
+export const MAX_INTOLERANCES = 20;
+export const splitIntolerances = (text: string) => text.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean);
+
 export const Profile = z.object({
   gender: Gender,
   age: Age,
@@ -21,7 +25,11 @@ export const Profile = z.object({
   activityLevel: ActivityLevel,
   objective: Objective,
   dietType: DietType,
-  intolerances: z.string().describe("Intolérances en texte libre, vide s'il n'y en a pas"),
+  intolerances: z
+    .string()
+    .max(200)
+    .refine((text) => splitIntolerances(text).length <= MAX_INTOLERANCES)
+    .describe("Intolérances en texte libre, séparées par des virgules, vide s'il n'y en a pas (200 caractères, 20 éléments)"),
 });
 
 export const MacronutrientRatios = z.object({

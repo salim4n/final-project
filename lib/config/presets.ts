@@ -11,3 +11,5 @@ export type Preset = z.infer<typeof Preset>;
 // Des valeurs de départ, pas des valeurs optimales : mesure-les avec ton modèle.
 export const MEALS_PRESET: Preset = Preset.parse({ temperature: 0.6, maxTokens: 4000 }); // un peu de variété
 export const GROCERY_PRESET: Preset = Preset.parse({ temperature: 0.2, maxTokens: 4000 }); // on recopie et on range
+// Une semaine peut donner plus de cent articles, à une vingtaine de tokens chacun : on double la limite
+export const WEEKLY_GROCERY_PRESET: Preset = Preset.parse({ ...GROCERY_PRESET, maxTokens: 8000 });

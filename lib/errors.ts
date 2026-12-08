@@ -13,6 +13,8 @@ export class PublicError extends Error {
 export function toPublicError(error: unknown): PublicError {
   if (error instanceof PublicError) return error;
   console.error("[erreur]", error instanceof Error ? error.stack : error);
-  const status = error instanceof OpenAIClient.APIError ? 502 : 500; // 502 : la panne vient du fournisseur
+  // 502 : la panne vient du fournisseur. LangChain remplace l'erreur de délai d'OpenAI par une erreur nommée TimeoutError.
+  const fromProvider = error instanceof OpenAIClient.APIError || (error instanceof Error && error.name === "TimeoutError");
+  const status = fromProvider ? 502 : 500;
   return new PublicError("La réponse n'a pas pu être produite. Le détail est dans le journal du serveur.", status);
 }

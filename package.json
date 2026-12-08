@@ -17,7 +17,9 @@
     "m8:approbation": "tsx scripts/approbation.ts",
     "m8:approbation:faux": "tsx scripts/approbation.ts --faux",
     "m8:outils": "tsx scripts/outils.ts",
-    "m8:outils:faux": "tsx scripts/outils.ts --faux"
+    "m8:outils:faux": "tsx scripts/outils.ts --faux",
+    "m8:plan": "tsx scripts/plan.ts",
+    "m8:plan:faux": "tsx scripts/plan.ts --faux"
   },
   "dependencies": {
     "@hono/node-server": "1.19.19",

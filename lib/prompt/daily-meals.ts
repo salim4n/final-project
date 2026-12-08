@@ -16,6 +16,7 @@ export const DAILY_MEALS_PROMPT = `Tu composes les repas d'une journée, en fran
 - Le total des calories des repas doit être proche de totalCalories. Vise aussi les grammes de protéines, de glucides et de lipides.
 - Déjeuner et dîner sont obligatoires. Ajoute "breakfast" seulement si includeBreakfast vaut true. "snack" (collation) est facultatif.
 - Suis dietType et écarte tout ce qui est dans intolerances. Ne reprends aucun plat de mealsAlreadyUsed.
+- Si theme est donné, inspire-t'en pour les plats.
 - Donne une quantité pour chaque ingrédient. Les calories et les grammes sont des nombres, sans guillemets ni unité.
 
 Réponds seulement avec un objet JSON de cette forme (les valeurs sont des exemples) :

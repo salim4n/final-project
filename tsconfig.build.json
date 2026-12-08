@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": "." },
-  "include": ["src", "lib", "agent.ts", "config.ts"]
+  "include": ["src", "lib", "agent.ts", "graph.ts", "config.ts"]
 }

@@ -6,10 +6,15 @@ import { fakeFetch } from "./faux-modele.js";
 // Toutes les requêtes envoyées au modèle par ce programme, nouvelles tentatives comprises
 export const modelCalls = { count: 0 };
 
+// Sans clé : une erreur claire, avant de commencer un travail qui a besoin du modèle
+export function requireApiKey() {
+  if (!config.llm.apiKey) throw new PublicError(describeModel(), 503);
+}
+
 // Un seul endroit pour créer le client. Fournisseur, modèle, clé et adresse viennent de config.ts.
 export function createChatModel(options: ChatOpenAIFields = {}): ChatOpenAI {
   const { provider, model, apiKey, baseURL, modelKwargs } = config.llm;
-  if (!apiKey) throw new PublicError(describeModel(), 503);
+  requireApiKey();
   const send = provider === "faux" ? fakeFetch : fetch;
   const countedFetch: typeof fetch = (url, init) => {
     modelCalls.count++;

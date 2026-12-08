@@ -1,6 +1,4 @@
-import { createNutritionPlanningGraph } from "./lib/node/index.js";
+import { createNutritionPlanningGraph } from "./lib/node/nutrition-graph.js";
 
-export function NutritionPlanningGraph() {
-    return createNutritionPlanningGraph();
-}
-    
+// Compilé une seule fois, au chargement. Aucun client n'est créé ici : importer ce fichier marche sans clé.
+export const nutritionGraph = createNutritionPlanningGraph();

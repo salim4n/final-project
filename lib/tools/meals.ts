@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Calories, DietType } from "./types.js";
+import { Calories, DietType, MAX_INTOLERANCES } from "./types.js";
 
 // Ce que les outils acceptent, ce que le modèle interne doit rendre, et les contrôles du code.
 
@@ -15,7 +15,7 @@ export const DailyMealsInput = z.object({
   carbohydrateGrams: Grams.describe("Glucides du jour, en grammes"),
   fatGrams: Grams.describe("Lipides du jour, en grammes"),
   dietType: DietType,
-  intolerances: z.array(ShortText).max(20).describe("Aliments à éviter, liste vide s'il n'y en a pas"),
+  intolerances: z.array(ShortText).max(MAX_INTOLERANCES).describe("Aliments à éviter, liste vide s'il n'y en a pas"),
   includeBreakfast: z.boolean(),
   mealsAlreadyUsed: z.array(ShortText).max(50).describe("Plats à ne pas reproposer, liste vide s'il n'y en a pas"),
 });

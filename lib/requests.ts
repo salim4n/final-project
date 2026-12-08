@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { z } from "zod";
 import { PublicError } from "./errors.js";
+import { Profile } from "./tools/types.js";
 
 // Ce que les routes acceptent. Les messages passent par le corps JSON, pas par l'adresse :
 // une adresse finit dans les journaux, et un profil contient des données de santé.
@@ -39,4 +40,13 @@ export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> 
   const result = schema.safeParse(await c.req.json().catch(() => undefined));
   if (!result.success) throw new PublicError(result.error.issues[0].message, 400);
   return result.data;
+}
+
+// Nomme les champs en cause, sans répéter leurs valeurs : ce sont des données de santé
+export async function readProfile(c: Context): Promise<z.infer<typeof Profile>> {
+  const result = Profile.safeParse(await c.req.json().catch(() => undefined));
+  if (result.success) return result.data;
+  const fields = new Set(result.error.issues.map(({ path }) => path.join(".")));
+  if (fields.has("")) throw new PublicError(NOT_JSON, 400);
+  throw new PublicError(`Profil invalide. Champs en cause : ${[...fields].join(", ")}. Les limites sont dans GET /nutrition-plan/example.`, 400);
 }
