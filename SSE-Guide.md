@@ -1,577 +1,120 @@
-# Guide Complet : Server-Sent Events (SSE)
+# Guide SSE (Server-Sent Events)
 
-## Table des Matières
-1. [Introduction](#introduction)
-2. [Concepts Fondamentaux](#concepts-fondamentaux)
-3. [Protocole SSE](#protocole-sse)
-4. [Implémentation Côté Serveur](#implémentation-côté-serveur)
-5. [Implémentation Côté Client](#implémentation-côté-client)
-6. [Comparaison avec Autres Technologies](#comparaison-avec-autres-technologies)
-7. [Cas d'Usage Pratiques](#cas-dusage-pratiques)
-8. [Bonnes Pratiques](#bonnes-pratiques)
-9. [Limitations et Solutions](#limitations-et-solutions)
+SSE permet à un serveur d'envoyer des événements à un client, un par un, dans une seule réponse HTTP. Les exemples viennent du code de ce projet : `src/index.ts` et `lib/test-page.ts`.
 
-## Introduction
+## Trois façons de répondre
 
-Server-Sent Events (SSE) est une technologie web standardisée qui permet à un serveur d'envoyer des données en temps réel vers un client web de manière unidirectionnelle. Contrairement aux requêtes HTTP classiques, SSE maintient une connexion persistante permettant au serveur de "pousser" des données vers le navigateur.
+| Route | Ce que le client reçoit | Comment il connaît la fin |
+|---|---|---|
+| `/invoke` | Toute la réponse d'un coup | La réponse HTTP est complète |
+| `/stream` | Des morceaux de texte | La connexion se ferme, même après une erreur |
+| `/sse` | Des événements nommés | Un événement `done` ou `error` |
 
-### Avantages Clés
-- **Simplicité** : API native `EventSource` dans les navigateurs
-- **Reconnexion automatique** : Gestion native des déconnexions
-- **Léger** : Protocole basé sur HTTP, pas de overhead
-- **Compatible** : Fonctionne avec les proxies/CDN existants
-- **Structuré** : Format d'événements standardisé
+Le flux réduit l'attente avant le premier morceau. Il ne rend pas le modèle plus rapide.
 
-## Concepts Fondamentaux
+## Le format
 
-### Architecture
+Un événement est un petit bloc de texte. Une ligne vide le termine.
+
 ```
-Client (Navigateur)     Serveur
-     |                    |
-     |-- GET /events ---->|
-     |                    |
-     |<-- event: data1 ---|
-     |<-- event: data2 ---|
-     |<-- event: data3 ---|
-     |        ...         |
-```
+event: token
+data: Bonjour
 
-### Caractéristiques
-- **Unidirectionnel** : Serveur → Client uniquement
-- **Persistant** : Connexion maintenue ouverte
-- **Événementiel** : Messages structurés avec types
-- **Résilient** : Reconnexion automatique en cas de coupure
-
-## Protocole SSE
-
-### Format des Messages
-```
-event: message-type
-data: contenu du message
-id: identifiant-unique
-retry: 3000
+event: done
+data:
 
 ```
 
-### Champs Disponibles
-- **`event:`** Type d'événement (optionnel, défaut: "message")
-- **`data:`** Contenu du message (peut être multi-lignes)
-- **`id:`** Identifiant pour la reprise de connexion
-- **`retry:`** Délai de reconnexion en millisecondes
-- **Ligne vide** : Marque la fin d'un événement
+- `event:` donne le nom. Sans lui, le nom est `message`.
+- `data:` donne le contenu. Un texte de plusieurs lignes prend plusieurs lignes `data:`.
+- `id:` et `retry:` sont facultatifs. Ce projet ne les utilise pas.
 
-### Exemple de Flux
-```
-event: user-connected
-data: {"userId": 123, "name": "Alice"}
-id: 1
+## Côté serveur
 
-event: message
-data: Bonjour tout le monde !
-id: 2
-
-event: user-disconnected
-data: {"userId": 123}
-id: 3
-
-```
-
-## Implémentation Côté Serveur
-
-### Avec Hono (Node.js/TypeScript)
 ```typescript
-import { Hono } from 'hono'
-import { streamSSE } from 'hono/streaming'
-
-const app = new Hono()
-
-app.get('/events', async (c) => {
+app.get("/sse", (c) => {
+  const q = readQuestion(c.req.query("q"));
+  const signal = c.req.raw.signal;
   return streamSSE(c, async (stream) => {
-    // Envoyer un événement de connexion
-    await stream.writeSSE({
-      event: 'connected',
-      data: JSON.stringify({ timestamp: Date.now() })
-    })
-
-    // Simulation de données en temps réel
-    const interval = setInterval(async () => {
-      await stream.writeSSE({
-        event: 'update',
-        data: JSON.stringify({ 
-          time: new Date().toISOString(),
-          value: Math.random()
-        }),
-        id: Date.now().toString()
-      })
-    }, 1000)
-
-    // Nettoyage à la déconnexion
-    stream.onAbort(() => {
-      clearInterval(interval)
-    })
-  })
-})
-```
-
-### Headers HTTP Requis
-```typescript
-// Headers automatiquement gérés par streamSSE :
-{
-  'Content-Type': 'text/event-stream',
-  'Cache-Control': 'no-cache',
-  'Connection': 'keep-alive',
-  'Access-Control-Allow-Origin': '*'
-}
-```
-
-### Streaming LLM avec SSE
-```typescript
-app.get('/chat-stream', async (c) => {
-  const query = c.req.query('q') ?? 'Hello'
-  
-  return streamSSE(c, async (stream) => {
-    for await (const token of streamLLM(query)) {
-      await stream.writeSSE({
-        event: 'token',
-        data: token
-      })
+    try {
+      for await (const token of streamLLM(q, signal)) {
+        await stream.writeSSE({ event: "token", data: token });
+      }
+      await stream.writeSSE({ event: "done", data: "" });
+    } catch (error) {
+      if (signal.aborted) return;
+      await stream.writeSSE({ event: "error", data: toPublicError(error).message });
     }
-    
-    await stream.writeSSE({
-      event: 'done',
-      data: ''
-    })
-  })
-})
+  });
+});
 ```
 
-## Implémentation Côté Client
+- **La fin est dite.** Le client reçoit `done` ou `error`, jamais les deux.
+- **L'erreur passe par un événement.** Le statut 200 est déjà parti, on ne peut plus le changer.
+- **Le message est simple.** Le détail reste dans le journal du serveur.
+- **Le client peut partir.** `signal` annule alors l'appel au modèle. Les fragments suivants ne sont pas demandés pour rien.
 
-### API EventSource Basique
+`streamSSE` ajoute ces en-têtes :
+
+```
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Connection: keep-alive
+Transfer-Encoding: chunked
+```
+
+Il n'ajoute **pas** d'en-tête CORS. Une page servie par une autre adresse ou un autre port ne peut donc pas lire `/sse`. Si tu en as besoin, utilise le middleware `cors` de Hono et autorise seulement l'adresse de ta page, pas `*`.
+
+## Côté navigateur
+
 ```javascript
-// Connexion à un flux SSE
-const eventSource = new EventSource('/events')
+const es = new EventSource('/sse?q=' + encodeURIComponent(question));
 
-// Écouter tous les événements (type par défaut)
-eventSource.onmessage = function(event) {
-  console.log('Message reçu:', event.data)
+function finish(text) {
+  es.close();
+  statusText.textContent = text;
+  restart.disabled = false;
 }
 
-// Écouter des événements spécifiques
-eventSource.addEventListener('update', function(event) {
-  const data = JSON.parse(event.data)
-  console.log('Update:', data)
-})
-
-// Gestion des erreurs et reconnexions
-eventSource.onerror = function(event) {
-  console.log('Erreur SSE:', event)
-  // La reconnexion est automatique
-}
-
-// Fermer la connexion
-eventSource.close()
+es.addEventListener('token', (e) => output.insertAdjacentText('beforeend', e.data));
+es.addEventListener('done', () => finish('terminé'));
+es.addEventListener('error', (e) => finish('interrompu : ' + (e.data ?? 'connexion coupée')));
 ```
 
-### Exemple Complet : Chat en Temps Réel
-```html
-<!DOCTYPE html>
-<html>
-<head>
-  <title>Chat SSE</title>
-</head>
-<body>
-  <div id="messages"></div>
-  <input id="messageInput" placeholder="Tapez votre message...">
-  <button onclick="sendMessage()">Envoyer</button>
+### Le piège : la reconnexion automatique
 
-  <script>
-    const messagesDiv = document.getElementById('messages')
-    const messageInput = document.getElementById('messageInput')
+Quand la connexion se ferme, `EventSource` se reconnecte seul. C'est utile pour des notifications. Ici, chaque reconnexion renvoie la question au modèle : un nouvel appel payant, puis un autre.
 
-    // Connexion SSE pour recevoir les messages
-    const eventSource = new EventSource('/chat-events')
+Appelle donc `es.close()` sur `done` et sur `error`. Pour recommencer, l'utilisateur clique sur un bouton.
 
-    eventSource.addEventListener('message', function(event) {
-      const message = JSON.parse(event.data)
-      const messageElement = document.createElement('div')
-      messageElement.textContent = `${message.user}: ${message.text}`
-      messagesDiv.appendChild(messageElement)
-    })
+### Un seul écouteur `error`
 
-    eventSource.addEventListener('user-joined', function(event) {
-      const data = JSON.parse(event.data)
-      const notif = document.createElement('div')
-      notif.textContent = `${data.user} a rejoint le chat`
-      notif.style.color = 'green'
-      messagesDiv.appendChild(notif)
-    })
+Le nom `error` sert à deux choses :
 
-    // Envoyer un message (HTTP POST séparé)
-    function sendMessage() {
-      const message = messageInput.value
-      if (message.trim()) {
-        fetch('/send-message', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message })
-        })
-        messageInput.value = ''
-      }
-    }
+- l'événement `error` envoyé par le serveur, avec un texte dans `e.data` ;
+- la coupure signalée par le navigateur, sans `e.data`.
 
-    messageInput.addEventListener('keypress', function(e) {
-      if (e.key === 'Enter') sendMessage()
-    })
-  </script>
-</body>
-</html>
+Le même écouteur reçoit les deux. Dans les deux cas, il ferme.
+
+Si le serveur répond 400, le navigateur signale aussi une erreur sans `e.data`. Ouvre l'adresse de `/sse` directement pour lire le message.
+
+### Du texte, pas du HTML
+
+`insertAdjacentText` et `textContent` affichent du texte. N'utilise pas `innerHTML` avec la réponse d'un modèle : elle peut contenir du code qui s'exécute dans la page.
+
+## Les limites
+
+- `EventSource` envoie seulement des requêtes GET, sans en-tête choisi par toi. La question est donc dans l'adresse, et peut finir dans des journaux : n'y mets rien de privé. Les routes de l'agent utilisent POST : la page `/chat` (`lib/chat-page.ts`) lit leur flux avec `fetch`.
+- SSE va du serveur vers le client. Pour parler dans les deux sens sur la même connexion, il existe WebSocket.
+- En HTTP/1.1, un navigateur limite le nombre de connexions ouvertes vers un même site, souvent à six. Un flux oublié en occupe une.
+- Un proxy peut garder les morceaux et les livrer d'un coup. Si le flux marche en local mais pas en ligne, regarde là.
+
+## À essayer
+
+```bash
+pnpm m8:serveur:faux
+curl -N "http://127.0.0.1:3000/sse?q=bonjour"
+curl -N "http://127.0.0.1:3000/sse?q=PANNE"
 ```
 
-### Gestion Avancée des Événements
-```javascript
-class SSEManager {
-  constructor(url) {
-    this.url = url
-    this.eventSource = null
-    this.listeners = new Map()
-    this.reconnectAttempts = 0
-    this.maxReconnectAttempts = 5
-  }
-
-  connect() {
-    this.eventSource = new EventSource(this.url)
-    
-    this.eventSource.onopen = () => {
-      console.log('Connexion SSE établie')
-      this.reconnectAttempts = 0
-    }
-
-    this.eventSource.onerror = (event) => {
-      console.error('Erreur SSE:', event)
-      
-      if (this.reconnectAttempts < this.maxReconnectAttempts) {
-        this.reconnectAttempts++
-        setTimeout(() => this.connect(), 1000 * this.reconnectAttempts)
-      }
-    }
-
-    // Ajouter tous les listeners enregistrés
-    for (const [eventType, callback] of this.listeners) {
-      this.eventSource.addEventListener(eventType, callback)
-    }
-  }
-
-  on(eventType, callback) {
-    this.listeners.set(eventType, callback)
-    if (this.eventSource) {
-      this.eventSource.addEventListener(eventType, callback)
-    }
-  }
-
-  disconnect() {
-    if (this.eventSource) {
-      this.eventSource.close()
-      this.eventSource = null
-    }
-  }
-}
-
-// Utilisation
-const sse = new SSEManager('/events')
-sse.on('update', (event) => {
-  console.log('Update reçu:', JSON.parse(event.data))
-})
-sse.connect()
-```
-
-## Comparaison avec Autres Technologies
-
-### SSE vs WebSocket
-
-| Aspect | SSE | WebSocket |
-|--------|-----|-----------|
-| **Direction** | Unidirectionnel (S→C) | Bidirectionnel |
-| **Protocole** | HTTP | WS (upgrade HTTP) |
-| **Reconnexion** | Automatique | Manuelle |
-| **Complexité** | Simple | Plus complexe |
-| **Overhead** | Faible | Très faible |
-| **Cas d'usage** | Notifications, streaming | Chat, jeux temps réel |
-
-### SSE vs HTTP Chunked
-
-| Aspect | SSE | HTTP Chunked |
-|--------|-----|--------------|
-| **Format** | Structuré (event/data) | Libre |
-| **API Client** | EventSource native | ReadableStream |
-| **Reconnexion** | Automatique | Manuelle |
-| **Types d'événements** | Oui | Non |
-| **Compatibilité** | Excellente | Bonne |
-
-### Quand Utiliser Quoi ?
-
-**Utilisez SSE pour :**
-- Notifications push
-- Streaming de données (logs, métriques)
-- Mises à jour d'interface en temps réel
-- Streaming LLM/IA
-- Flux de données unidirectionnels
-
-**Utilisez WebSocket pour :**
-- Chat bidirectionnel
-- Jeux multijoueurs
-- Collaboration temps réel (éditeurs)
-- Applications nécessitant faible latence
-
-**Utilisez HTTP Chunked pour :**
-- APIs de streaming personnalisées
-- Clients non-navigateur
-- Contrôle total du format
-
-## Cas d'Usage Pratiques
-
-### 1. Streaming LLM/IA
-```typescript
-app.get('/ai-stream', async (c) => {
-  const prompt = c.req.query('prompt')
-  
-  return streamSSE(c, async (stream) => {
-    await stream.writeSSE({
-      event: 'start',
-      data: JSON.stringify({ prompt })
-    })
-
-    for await (const token of generateAIResponse(prompt)) {
-      await stream.writeSSE({
-        event: 'token',
-        data: token
-      })
-    }
-
-    await stream.writeSSE({
-      event: 'complete',
-      data: ''
-    })
-  })
-})
-```
-
-### 2. Monitoring en Temps Réel
-```typescript
-app.get('/metrics-stream', async (c) => {
-  return streamSSE(c, async (stream) => {
-    const interval = setInterval(async () => {
-      const metrics = await getSystemMetrics()
-      
-      await stream.writeSSE({
-        event: 'metrics',
-        data: JSON.stringify({
-          cpu: metrics.cpu,
-          memory: metrics.memory,
-          timestamp: Date.now()
-        })
-      })
-    }, 1000)
-
-    stream.onAbort(() => clearInterval(interval))
-  })
-})
-```
-
-### 3. Notifications Push
-```typescript
-// Gestionnaire de notifications
-class NotificationManager {
-  private clients = new Set<SSEStream>()
-
-  addClient(stream: SSEStream) {
-    this.clients.add(stream)
-    stream.onAbort(() => this.clients.delete(stream))
-  }
-
-  async broadcast(notification: Notification) {
-    const deadClients = new Set<SSEStream>()
-    
-    for (const client of this.clients) {
-      try {
-        await client.writeSSE({
-          event: 'notification',
-          data: JSON.stringify(notification)
-        })
-      } catch (error) {
-        deadClients.add(client)
-      }
-    }
-
-    // Nettoyer les clients déconnectés
-    for (const client of deadClients) {
-      this.clients.delete(client)
-    }
-  }
-}
-
-const notificationManager = new NotificationManager()
-
-app.get('/notifications', async (c) => {
-  return streamSSE(c, async (stream) => {
-    notificationManager.addClient(stream)
-    
-    await stream.writeSSE({
-      event: 'connected',
-      data: JSON.stringify({ clientId: generateId() })
-    })
-  })
-})
-```
-
-## Bonnes Pratiques
-
-### Côté Serveur
-```typescript
-// 1. Gestion propre des déconnexions
-app.get('/events', async (c) => {
-  return streamSSE(c, async (stream) => {
-    const cleanup = setupResourcesForClient()
-    
-    stream.onAbort(() => {
-      cleanup()
-      console.log('Client déconnecté')
-    })
-  })
-})
-
-// 2. Limitation du nombre de clients
-const MAX_CLIENTS = 1000
-const clients = new Set()
-
-app.get('/events', async (c) => {
-  if (clients.size >= MAX_CLIENTS) {
-    return c.text('Trop de connexions', 503)
-  }
-  
-  return streamSSE(c, async (stream) => {
-    clients.add(stream)
-    stream.onAbort(() => clients.delete(stream))
-  })
-})
-
-// 3. Heartbeat pour détecter les connexions mortes
-app.get('/events', async (c) => {
-  return streamSSE(c, async (stream) => {
-    const heartbeat = setInterval(async () => {
-      try {
-        await stream.writeSSE({
-          event: 'heartbeat',
-          data: Date.now().toString()
-        })
-      } catch (error) {
-        clearInterval(heartbeat)
-      }
-    }, 30000)
-
-    stream.onAbort(() => clearInterval(heartbeat))
-  })
-})
-```
-
-### Côté Client
-```javascript
-// 1. Gestion robuste des erreurs
-class RobustSSE {
-  constructor(url, options = {}) {
-    this.url = url
-    this.options = options
-    this.reconnectDelay = options.reconnectDelay || 1000
-    this.maxReconnectDelay = options.maxReconnectDelay || 30000
-    this.currentDelay = this.reconnectDelay
-  }
-
-  connect() {
-    this.eventSource = new EventSource(this.url)
-    
-    this.eventSource.onopen = () => {
-      console.log('Connexion établie')
-      this.currentDelay = this.reconnectDelay // Reset delay
-    }
-
-    this.eventSource.onerror = (event) => {
-      console.error('Erreur de connexion')
-      this.eventSource.close()
-      
-      // Reconnexion avec backoff exponentiel
-      setTimeout(() => {
-        this.connect()
-        this.currentDelay = Math.min(
-          this.currentDelay * 2, 
-          this.maxReconnectDelay
-        )
-      }, this.currentDelay)
-    }
-  }
-}
-
-// 2. Gestion de la visibilité de la page
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    eventSource.close()
-  } else {
-    eventSource = new EventSource('/events')
-    setupEventListeners()
-  }
-})
-```
-
-## Limitations et Solutions
-
-### Limitations Navigateur
-- **Limite de connexions** : ~6 connexions simultanées par domaine
-- **Solution** : Utiliser des sous-domaines ou multiplexer les événements
-
-### Limitations Réseau
-- **Proxies/Firewalls** : Peuvent fermer les connexions longues
-- **Solution** : Heartbeat régulier et reconnexion
-
-### Gestion Mémoire
-```typescript
-// Éviter les fuites mémoire
-const clients = new WeakSet() // Utiliser WeakSet quand possible
-
-// Nettoyer les ressources
-stream.onAbort(() => {
-  clearInterval(intervals)
-  closeDatabase()
-  releaseResources()
-})
-```
-
-### Performance
-```typescript
-// Éviter de spammer les événements
-const throttle = (fn, delay) => {
-  let timeoutId
-  return (...args) => {
-    clearTimeout(timeoutId)
-    timeoutId = setTimeout(() => fn(...args), delay)
-  }
-}
-
-const sendUpdate = throttle(async (data) => {
-  await stream.writeSSE({
-    event: 'update',
-    data: JSON.stringify(data)
-  })
-}, 100) // Max 10 updates/seconde
-```
-
-## Conclusion
-
-Server-Sent Events offre une solution élégante et simple pour le streaming de données en temps réel du serveur vers le client. Sa simplicité d'implémentation, sa robustesse native et sa compatibilité avec l'infrastructure web existante en font un choix excellent pour de nombreux cas d'usage.
-
-**Points clés à retenir :**
-- SSE est idéal pour les flux unidirectionnels serveur → client
-- L'API EventSource gère automatiquement la reconnexion
-- Le format structuré permet une gestion fine des types d'événements
-- Excellent pour le streaming LLM, notifications, et monitoring
-- Plus simple que WebSocket pour les cas d'usage appropriés
-
-Pour des besoins bidirectionnels ou de très faible latence, considérez WebSocket. Pour le streaming de données simples, SSE est souvent le meilleur choix.
+Puis ouvre `http://127.0.0.1:3000/test` et `http://127.0.0.1:3000/test?q=PANNE`.
