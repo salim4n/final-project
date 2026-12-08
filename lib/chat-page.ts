@@ -3,6 +3,7 @@ export const chatPage = String.raw`<!DOCTYPE html>
 <html lang="fr">
 <head><meta charset="utf-8"><title>Coach nutritionnel</title></head>
 <body>
+<p>Démonstration. Le respect d'un régime ou d'une allergie n'est pas vérifié : contrôle chaque ingrédient.</p>
 <p>État : <strong id="status">prêt</strong></p>
 <div id="log" style="white-space: pre-wrap"></div>
 <div id="approval" hidden>

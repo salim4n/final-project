@@ -17,7 +17,7 @@ export const fakeCalls: { sent: number; total: number; cancelled: boolean }[] = 
 export async function fakeFetch(_url: unknown, init?: RequestInit): Promise<Response> {
   const body = JSON.parse(String(init?.body));
   const signal = init?.signal ?? undefined;
-  const answer = chooseAnswer(body.messages, Boolean(body.tools?.length));
+  const answer = chooseAnswer(body);
 
   // Identifiants uniques : LangGraph remplace un message qui a le même
   const text = "text" in answer ? answer.text : null;

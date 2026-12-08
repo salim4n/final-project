@@ -1,6 +1,11 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
+import { GROCERY_PRESET, MEALS_PRESET } from "../config/presets.js";
+import { COURSE_LIST_PROMPT } from "../prompt/course-list.js";
+import { DAILY_MEALS_PROMPT } from "../prompt/daily-meals.js";
+import { askJson } from "./ask-json.js";
 import { calculMetabolism, calculNutrition, calculRepartition } from "./lib.js";
+import { checkDailyMeals, checkGroceryList, DailyMeals, DailyMealsInput, DIET_WARNING, GroceryList, GroceryListInput } from "./meals.js";
 import { Calories, HeightCm, Objective, Profile, WeightKg } from "./types.js";
 
 // `schema` sert deux fois : le modèle y lit les arguments attendus, et LangChain refuse une entrée invalide
@@ -43,3 +48,29 @@ export const calculNutritionTool = tool(async (profile) => calculNutrition(profi
   description: "Calcule les calories et la répartition complète à partir d'un profil complet.",
   schema: Profile,
 });
+
+// Les deux outils suivants appellent eux-mêmes un modèle. Leur réponse est contrôlée avant de revenir à l'agent.
+
+export const generateDailyMealsTool = tool(
+  async (input) => {
+    const meals = await askJson(DAILY_MEALS_PROMPT, input, MEALS_PRESET, {
+      schema: DailyMeals,
+      check: (value) => checkDailyMeals(value, input),
+    });
+    return { ...meals, warning: DIET_WARNING };
+  },
+  {
+    name: "generateDailyMeals",
+    description: "Propose les repas d'une journée à partir des calories, des macronutriments, du régime et des intolérances.",
+    schema: DailyMealsInput,
+  },
+);
+
+export const generateGroceryListTool = tool(
+  async (input) => askJson(COURSE_LIST_PROMPT, input, GROCERY_PRESET, { schema: GroceryList, check: checkGroceryList }),
+  {
+    name: "generateGroceryList",
+    description: "Écrit la liste de courses de repas déjà choisis, rangée par catégories.",
+    schema: GroceryListInput,
+  },
+);

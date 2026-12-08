@@ -1,3 +1,5 @@
+import { answerAboutMeals, answerInJson } from "./faux-repas.js";
+
 // Ce que le faux modèle répond. Tout est écrit d'avance et choisi avec des règles simples, d'après la conversation.
 
 export interface FakeMessage {
@@ -7,8 +9,15 @@ export interface FakeMessage {
 
 export type FakeAnswer = { text: string } | { toolCalls: { name: string; args: object }[] };
 
-export function chooseAnswer(messages: FakeMessage[], hasTools: boolean): FakeAnswer {
-  return hasTools ? answerAsCoach(messages) : answerSimply(messages.at(-1)!.content);
+interface FakeRequest {
+  messages: FakeMessage[];
+  tools?: unknown[];
+  response_format?: { type: string };
+}
+
+export function chooseAnswer({ messages, tools, response_format }: FakeRequest): FakeAnswer {
+  if (response_format?.type === "json_object") return answerInJson(messages.at(-1)!.content);
+  return tools?.length ? (answerAboutMeals(messages) ?? answerAsCoach(messages)) : answerSimply(messages.at(-1)!.content);
 }
 
 // Leçons 8.1 et 8.2 : un modèle sans outil

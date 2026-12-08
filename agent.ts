@@ -3,14 +3,30 @@ import { AIMessage, createAgent, humanInTheLoopMiddleware, type BaseMessage, typ
 import { PublicError } from "./lib/errors.js";
 import { createChatModel } from "./lib/model.js";
 import type { Decision } from "./lib/requests.js";
-import { calculBmiTool, calculMetabolismTool, calculNutritionTool, calculRepartitionTool } from "./lib/tools/agent-tools.js";
+import {
+  calculBmiTool,
+  calculMetabolismTool,
+  calculNutritionTool,
+  calculRepartitionTool,
+  generateDailyMealsTool,
+  generateGroceryListTool,
+} from "./lib/tools/agent-tools.js";
 import { toolErrorsMiddleware } from "./lib/tools/tool-errors.js";
 
 const SYSTEM_PROMPT = `Tu es un coach nutritionnel de démonstration. Réponds en français, en phrases courtes.
 Fais les calculs avec les outils, jamais de tête. S'il manque une donnée, demande-la : ne l'invente pas.
+Propose des repas et des courses seulement avec les outils. Si un outil échoue, dis pourquoi et n'invente pas de résultat.
+Après des repas, rappelle que le respect du régime et des allergies n'est pas vérifié.
 Ne donne pas de conseil médical : pour une question de santé, renvoie vers un professionnel.`;
 
-const tools = [calculBmiTool, calculMetabolismTool, calculRepartitionTool, calculNutritionTool];
+const tools = [
+  calculBmiTool,
+  calculMetabolismTool,
+  calculRepartitionTool,
+  calculNutritionTool,
+  generateDailyMealsTool,
+  generateGroceryListTool,
+];
 const toolNames: string[] = tools.map(({ name }) => name);
 
 // Chaque outil attend une décision humaine : approuver ou refuser

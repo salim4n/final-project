@@ -87,7 +87,7 @@ describe("8.3 : la mémoire par fil", () => {
 });
 
 describe("8.3 : les outils et le modèle", () => {
-  it("le modèle reçoit la consigne, les quatre outils et leurs bornes", async () => {
+  it("le modèle reçoit la consigne, les outils et leurs bornes", async () => {
     config.llm = { ...fakeTarget, provider: "deepseek", baseURL: "https://api.deepseek.com" };
     let body: any;
     vi.stubGlobal("fetch", async (_url: unknown, init: RequestInit) => {
@@ -96,7 +96,9 @@ describe("8.3 : les outils et le modèle", () => {
     });
     expect(await new CoachAgent().invoke("Bonjour", "a")).toEqual({ status: "response", text: "ok" });
     expect(body.messages.map(({ role }: { role: string }) => role)).toEqual(["system", "user"]);
-    expect(body.tools.map((tool: any) => tool.function.name)).toEqual(["calculBmi", "calculMetabolism", "calculRepartition", "calculNutrition"]);
+    expect(body.tools.map((tool: any) => tool.function.name)).toEqual([
+      "calculBmi", "calculMetabolism", "calculRepartition", "calculNutrition", "generateDailyMeals", "generateGroceryList",
+    ]);
     expect(body.tools[0].function.parameters.properties.heightCm).toMatchObject({ minimum: 120, maximum: 230 });
   });
 
