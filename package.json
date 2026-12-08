@@ -1,27 +1,37 @@
 {
   "name": "final-project",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/src/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "m8:serveur": "tsx src/index.ts",
+    "m8:serveur:faux": "tsx src/index.ts --faux",
+    "m8:sse": "tsx scripts/sse.ts",
+    "m8:sse:faux": "tsx --experimental-eventsource --disable-warning=UNDICI-ES scripts/sse.ts --faux"
   },
   "dependencies": {
-    "@hono/node-server": "^1.19.0",
-    "@langchain/community": "^0.3.55",
-    "@langchain/core": "^0.3.75",
-    "@langchain/langgraph": "^0.4.9",
-    "@langchain/langgraph-cli": "^0.0.64",
-    "@langchain/openai": "^0.6.11",
-    "dotenv": "^17.2.2",
-    "hono": "^4.9.6",
-    "langchainhub": "^0.0.11",
-    "zod": "^4.1.5"
+    "@hono/node-server": "1.19.19",
+    "@langchain/core": "1.5.1",
+    "@langchain/langgraph": "1.7.5",
+    "@langchain/openai": "1.8.5",
+    "dotenv": "17.4.2",
+    "hono": "4.13.24",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^20.11.17",
-    "tsx": "^4.7.1",
-    "typescript": "^5.8.3"
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
   },
-  "packageManager": "pnpm@10.14.0+sha512.ad27a79641b49c3e481a16a805baa71817a04bbe06a38d17e60e2eaee83f6a146c6a688125f5792e48dd5ba30e7da52a5cda4c3992b9ccf333f9ce223af84748"
+  "packageManager": "pnpm@10.14.0+sha512.ad27a79641b49c3e481a16a805baa71817a04bbe06a38d17e60e2eaee83f6a146c6a688125f5792e48dd5ba30e7da52a5cda4c3992b9ccf333f9ce223af84748",
+  "pnpm": {
+    "ignoredBuiltDependencies": [
+      "esbuild"
+    ]
+  }
 }

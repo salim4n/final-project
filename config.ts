@@ -1,37 +1,62 @@
 import * as dotenv from "dotenv";
-dotenv.config();
+dotenv.config({ quiet: true }); // lit .env ; une variable déjà définie dans le terminal reste prioritaire
 
-class Config {
-    openai_api_key: string = "";
-    together_ai_api_key: string = "";
-    openrouter_api_key: string = "";
-    have_openai_api_key: boolean = false;
-    have_together_ai_api_key: boolean = false;
-    have_openrouter_api_key: boolean = false;
+// Le vrai client ChatOpenAI parle à tous les fournisseurs. « faux » répond sans clé ni réseau (lib/faux-modele.ts).
+export type LLMProvider = "deepseek" | "openai" | "faux";
 
-    constructor() {
-        this.init();
-    }
-
-    populate(name: string): string {
-        return process.env[name] || "";
-    }
-
-    apiKeyExists(name: string): boolean {
-        return this.populate(name) !== "";
-    }
-
-    init() {
-        this.have_openai_api_key = this.apiKeyExists("OPENAI_API_KEY");
-        this.have_together_ai_api_key = this.apiKeyExists("TOGETHER_AI_API_KEY");
-        this.have_openrouter_api_key = this.apiKeyExists("OPENROUTER_API_KEY");
-
-        // Do not throw here: allow zero-network tests to import modules and inject fakes.
-        // Fail fast only when a real network-dependent dependency is actually invoked.
-        this.openai_api_key = this.populate("OPENAI_API_KEY");
-        this.together_ai_api_key = this.populate("TOGETHER_AI_API_KEY");
-        this.openrouter_api_key = this.populate("OPENROUTER_API_KEY");
-    }
+export interface LLMTarget {
+  provider: LLMProvider;
+  model: string;
+  apiKey: string;
+  apiKeyEnv: string; // nom de la variable à remplir si la clé manque
+  baseURL: string;
+  // Champs ajoutés tels quels à la requête
+  modelKwargs?: Record<string, unknown>;
 }
 
-export const config = new Config();
+const PROVIDERS: Record<LLMProvider, Omit<LLMTarget, "provider" | "apiKey">> = {
+  deepseek: {
+    model: "deepseek-flash",
+    apiKeyEnv: "DEEPSEEK_API_KEY",
+    baseURL: "https://api.deepseek.com",
+    modelKwargs: { thinking: { type: "disabled" } }, // raisonnement coupé : le texte arrive tout de suite
+  },
+  openai: { model: "gpt-4.1-mini", apiKeyEnv: "OPENAI_API_KEY", baseURL: "https://api.openai.com/v1" },
+  faux: { model: "faux-modele", apiKeyEnv: "", baseURL: "http://faux-modele.invalid/v1" },
+};
+
+const read = (name: string) => process.env[name]?.trim() ?? "";
+
+// Une valeur d'exemple comme ---deepseek_api_key--- n'est pas une clé
+function readKey(name: string): string {
+  const value = read(name);
+  return /^---.*---$/.test(value) ? "" : value;
+}
+
+function readProvider(): LLMProvider {
+  if (process.argv.includes("--faux")) return "faux";
+  const name = read("LLM_PROVIDER").toLowerCase() || "deepseek";
+  if (Object.hasOwn(PROVIDERS, name)) return name as LLMProvider;
+  console.warn(`[config] LLM_PROVIDER="${name}" inconnu (attendu : ${Object.keys(PROVIDERS).join(", ")}), "deepseek" utilisé.`);
+  return "deepseek";
+}
+
+function readTarget(): LLMTarget {
+  const provider = readProvider();
+  const defaults = PROVIDERS[provider];
+  if (provider === "faux") return { provider, ...defaults, apiKey: "faux" };
+  return {
+    provider,
+    ...defaults,
+    model: read("LLM_MODEL") || defaults.model,
+    baseURL: read("LLM_BASE_URL") || defaults.baseURL,
+    apiKey: readKey(defaults.apiKeyEnv),
+  };
+}
+
+// Aucune erreur ici : importer ce fichier marche sans clé. On vérifie au moment de l'usage.
+export const config = {
+  llm: readTarget(),
+  host: read("HOST") || "127.0.0.1", // ta machine seulement
+  port: read("PORT") || "3000",
+};
