@@ -104,7 +104,7 @@ Si le serveur répond 400, le navigateur signale aussi une erreur sans `e.data`.
 
 ## Les limites
 
-- `EventSource` envoie seulement des requêtes GET, sans en-tête choisi par toi. La question est donc dans l'adresse, et peut finir dans des journaux : n'y mets rien de privé.
+- `EventSource` envoie seulement des requêtes GET, sans en-tête choisi par toi. La question est donc dans l'adresse, et peut finir dans des journaux : n'y mets rien de privé. Les routes de l'agent utilisent POST : la page `/chat` (`lib/chat-page.ts`) lit leur flux avec `fetch`.
 - SSE va du serveur vers le client. Pour parler dans les deux sens sur la même connexion, il existe WebSocket.
 - En HTTP/1.1, un navigateur limite le nombre de connexions ouvertes vers un même site, souvent à six. Un flux oublié en occupe une.
 - Un proxy peut garder les morceaux et les livrer d'un coup. Si le flux marche en local mais pas en ligne, regarde là.

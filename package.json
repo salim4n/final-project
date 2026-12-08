@@ -13,7 +13,9 @@
     "m8:sse": "tsx scripts/sse.ts",
     "m8:sse:faux": "tsx --experimental-eventsource --disable-warning=UNDICI-ES scripts/sse.ts --faux",
     "m8:agent": "tsx scripts/agent.ts",
-    "m8:agent:faux": "tsx scripts/agent.ts --faux"
+    "m8:agent:faux": "tsx scripts/agent.ts --faux",
+    "m8:approbation": "tsx scripts/approbation.ts",
+    "m8:approbation:faux": "tsx scripts/approbation.ts --faux"
   },
   "dependencies": {
     "@hono/node-server": "1.19.19",

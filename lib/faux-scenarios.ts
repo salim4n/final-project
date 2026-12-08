@@ -21,16 +21,21 @@ function answerSimply(question: string): FakeAnswer {
   };
 }
 
-// Leçon 8.3 : l'agent. Il lit tout l'historique reçu, comme un vrai modèle.
+// Leçons 8.3 et 8.4 : l'agent. Il lit tout l'historique reçu, comme un vrai modèle.
 function answerAsCoach(messages: FakeMessage[]): FakeAnswer {
   const last = messages.at(-1)!;
+  const userTexts = messages.filter(({ role }) => role === "user").map(({ content }) => content);
+  const known = readProfile(userTexts.join("\n"));
+
   if (last.role === "tool") {
+    // Leçon 8.4 : avec un objectif, le résultat du métabolisme sert à une deuxième demande
+    const calories = /^\{"calories":(\d+)\}$/.exec(last.content)?.[1];
+    if (known.objective && calories) {
+      return { toolCalls: [{ name: "calculRepartition", args: { objective: known.objective.value, calories: Number(calories) } }] };
+    }
     const results = messages.slice(messages.findLastIndex(({ role }) => role === "assistant") + 1);
     return { text: `[Faux modèle] Résultats des outils : ${results.map(({ content }) => content).join(" ; ")}` };
   }
-
-  const userTexts = messages.filter(({ role }) => role === "user").map(({ content }) => content);
-  const known = readProfile(userTexts.join("\n"));
 
   // Aucune donnée dans ce message : il dit ce que le fil lui a appris
   if (Object.keys(readProfile(last.content)).length === 0) {
@@ -40,18 +45,18 @@ function answerAsCoach(messages: FakeMessage[]): FakeAnswer {
 
   const { gender, age, weight, height } = known;
   if (gender && age && weight && height) {
-    return {
-      toolCalls: [
-        { name: "calculBmi", args: { weightKg: weight.value, heightCm: height.value } },
-        { name: "calculMetabolism", args: { gender: gender.value, age: age.value, weight: weight.value, height: height.value } },
-      ],
+    const bmi = { name: "calculBmi", args: { weightKg: weight.value, heightCm: height.value } };
+    const metabolism = {
+      name: "calculMetabolism",
+      args: { gender: gender.value, age: age.value, weight: weight.value, height: height.value },
     };
+    return { toolCalls: known.objective ? [metabolism] : [bmi, metabolism] };
   }
   const missing = [!gender && "ton sexe", !age && "ton âge", !weight && "ton poids", !height && "ta taille"].filter(Boolean);
   return { text: `[Faux modèle] Il me manque : ${missing.join(", ")}.` };
 }
 
-// Lit « femme », « 34 ans », « 62,5 kg » et « 168 cm ». La dernière valeur donnée compte.
+// Lit « femme », « 34 ans », « 62,5 kg », « 168 cm » et l'objectif « perdre du poids ». La dernière valeur donnée compte.
 function readProfile(text: string) {
   const find = <T>(pattern: RegExp, convert: (match: string) => T) => {
     const match = [...text.matchAll(pattern)].at(-1);
@@ -63,6 +68,7 @@ function readProfile(text: string) {
     age: find(/(\d+) ans\b/g, toNumber),
     weight: find(/(\d+(?:[.,]\d+)?) kg\b/g, toNumber),
     height: find(/(\d+(?:[.,]\d+)?) cm\b/g, toNumber),
+    objective: find(/(perdre du poids)/g, () => "weightLoss"),
   };
   return Object.fromEntries(Object.entries(profile).filter(([, found]) => found)) as Partial<typeof profile>;
 }

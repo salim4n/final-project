@@ -1,8 +1,12 @@
-import { Hono } from "hono";
+import { randomUUID } from "node:crypto";
+import { Hono, type Context } from "hono";
 import { stream, streamSSE } from "hono/streaming";
+import { CoachAgent, type AgentResult } from "../agent.js";
 import { config } from "../config.js";
+import { chatPage } from "../lib/chat-page.js";
 import { PublicError, toPublicError } from "../lib/errors.js";
 import { createChatModel, describeModel } from "../lib/model.js";
+import { ContinueBody, CreateBody, DecisionsBody, MAX_LENGTH, readBody } from "../lib/requests.js";
 import { parsePort, runIfMain, startServer } from "../lib/server.js";
 import { testPage } from "../lib/test-page.js";
 
@@ -28,7 +32,6 @@ export async function* streamLLM(prompt: string, signal?: AbortSignal): AsyncGen
 // --- La question -----------------------------------------------------------
 
 const DEFAULT_QUESTION = "Réponds en français, qui est napoleon, raconte moi son histoire";
-const MAX_LENGTH = 2000;
 
 function readQuestion(q: string = DEFAULT_QUESTION): string {
   if (!q.trim()) throw new PublicError("Le paramètre q est vide : écris une question.", 400);
@@ -46,6 +49,12 @@ GET /invoke?q=...  réponse complète, en texte
 GET /stream?q=...  réponse en flux, en texte
 GET /sse?q=...     réponse en flux, en événements SSE
 GET /test          page HTML qui lit /sse
+GET /chat          page HTML pour parler à l'agent
+
+POST /stream-agent-sse           nouvelle conversation
+POST /continue-stream-agent-sse  message suivant
+POST /approve-tools              décisions sur les outils demandés
+GET  /agent-state?threadId=...   état d'une conversation
 `),
 );
 
@@ -93,6 +102,58 @@ app.get("/sse", (c) => {
 });
 
 app.get("/test", (c) => c.html(testPage));
+
+// --- L'agent ----------------------------------------------------------------
+
+// Un flux par tour : thread-id, puis response ou needs-approval, puis done. En cas de panne : error, sans done.
+// done veut dire « ce flux est fini ». Son contenu dit où en est la conversation : response ou approval.
+// Si le client part, le tour en cours finit quand même : l'historique reste complet, et la pause protège
+// les outils non approuvés. Le client retrouve le résultat avec /agent-state.
+function agentSSE(c: Context, threadId: string, turn: () => Promise<AgentResult>) {
+  return streamSSE(c, async (stream) => {
+    try {
+      await stream.writeSSE({ event: "thread-id", data: threadId });
+      const result = await turn();
+      if (result.status === "response") await stream.writeSSE({ event: "response", data: result.text });
+      else await stream.writeSSE({ event: "needs-approval", data: JSON.stringify(result.toolCalls) });
+      await stream.writeSSE({ event: "done", data: result.status });
+    } catch (error) {
+      await stream.writeSSE({ event: "error", data: toPublicError(error).message });
+    }
+  });
+}
+
+// Nouvelle conversation : le serveur choisit l'identifiant
+app.post("/stream-agent-sse", async (c) => {
+  const { message } = await readBody(c, CreateBody);
+  const agent = CoachAgent.getInstance();
+  const threadId = randomUUID();
+  return agentSSE(c, threadId, () => agent.invoke(message, threadId));
+});
+
+// Message suivant dans la même conversation
+app.post("/continue-stream-agent-sse", async (c) => {
+  const { threadId, message } = await readBody(c, ContinueBody);
+  const agent = CoachAgent.getInstance();
+  await agent.check(threadId);
+  return agentSSE(c, threadId, () => agent.invoke(message, threadId));
+});
+
+// Une décision par appel en attente : approve ou reject. Un même envoi peut mélanger les deux.
+app.post("/approve-tools", async (c) => {
+  const { threadId, decisions } = await readBody(c, DecisionsBody);
+  const agent = CoachAgent.getInstance();
+  await agent.check(threadId, decisions);
+  return agentSSE(c, threadId, () => agent.decide(threadId, decisions));
+});
+
+app.get("/agent-state", async (c) => {
+  const threadId = c.req.query("threadId");
+  if (!threadId) throw new PublicError("Le paramètre threadId est obligatoire.", 400);
+  return c.json(await CoachAgent.getInstance().getConversation(threadId));
+});
+
+app.get("/chat", (c) => c.html(chatPage));
 
 // Erreur avant l'envoi de la réponse : un vrai statut HTTP et un message simple
 app.onError((error, c) => {

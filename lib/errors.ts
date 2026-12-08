@@ -1,6 +1,6 @@
 import { OpenAIClient } from "@langchain/openai";
 
-type ErrorStatus = 400 | 409 | 500 | 502 | 503;
+type ErrorStatus = 400 | 404 | 409 | 500 | 502 | 503;
 
 // Une erreur dont le message est écrit pour le client
 export class PublicError extends Error {

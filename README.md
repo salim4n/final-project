@@ -1,6 +1,6 @@
 # Projet final : un serveur Hono et un agent nutritionnel
 
-Branche `feat/agent`, leçons 8.1 à 8.3.
+Branche `feat/agent-road`, leçons 8.1 à 8.4.
 
 ## Installer
 
@@ -23,6 +23,8 @@ Mets ta clé dans `.env` (`DEEPSEEK_API_KEY` par défaut). Pas de clé ? Utilise
 | `pnpm m8:sse:faux` | La même comparaison avec le faux modèle, puis un flux qui casse |
 | `pnpm m8:agent` | Leçon 8.3 : deux conversations avec l'agent, dans le terminal (trois appels au vrai modèle) |
 | `pnpm m8:agent:faux` | Les mêmes conversations avec le faux modèle |
+| `pnpm m8:approbation` | Leçon 8.4 : une conversation avec approbations et refus, par les routes HTTP (plusieurs appels au vrai modèle) |
+| `pnpm m8:approbation:faux` | Le même parcours avec le faux modèle |
 | `pnpm dev` | Lance le serveur et le relance à chaque changement du code |
 | `pnpm build`, puis `pnpm start` | Compile dans `dist/`, puis lance la version compilée |
 | `pnpm test` | Lance les tests, sans clé ni réseau |
@@ -48,19 +50,68 @@ Avec le faux modèle, une question qui contient `PANNE` casse le flux : essaie `
 
 ## L'agent
 
-`agent.ts` contient `CoachAgent`, un coach nutritionnel de démonstration. Il ne remplace pas un professionnel de santé. Aucune route ne l'utilise encore : lance-le avec `pnpm m8:agent`.
+`agent.ts` contient `CoachAgent`, un coach nutritionnel de démonstration. Il ne remplace pas un professionnel de santé.
 
-`invoke(message, threadId)` rend un de ces deux résultats :
+`invoke(message, threadId)` et `decide(threadId, decisions)` rendent un de ces deux résultats :
 
 - `{ status: "response", text }` : l'agent a répondu.
 - `{ status: "approval", toolCalls }` : il demande un ou plusieurs outils et attend. Rien n'est exécuté.
 
-Un message envoyé pendant l'attente est refusé (`PublicError`, statut 409) et l'historique ne change pas. Approuver ou refuser un outil vient à la leçon 8.4.
+Le plus simple pour l'essayer : `pnpm m8:serveur:faux`, puis ouvre `http://127.0.0.1:3000/chat` et écris « femme, 34 ans, 62 kg, 168 cm, je veux perdre du poids ».
 
-`threadId` sépare les conversations. Deux limites à connaître :
+### Routes de l'agent
 
+| Route | Corps JSON | Réponse |
+|---|---|---|
+| `POST /stream-agent-sse` | `{ message }` | Crée une conversation, puis un flux |
+| `POST /continue-stream-agent-sse` | `{ threadId, message }` | Un flux |
+| `POST /approve-tools` | `{ threadId, decisions }` | Un flux : la suite, après approbation ou refus |
+| `GET /agent-state?threadId=` | aucun | `{ threadId, status, messages, pending }` en JSON |
+| `GET /chat` | aucun | Une page pour parler à l'agent |
+
+`decisions` contient une décision pour chaque appel en attente, avec l'identifiant reçu. Un même envoi peut approuver un appel et en refuser un autre :
+
+```json
+[
+  { "id": "call_1", "type": "approve" },
+  { "id": "call_2", "type": "reject", "reason": "Pas maintenant" }
+]
+```
+
+`status` vaut `running` (en cours), `approval` (approbation attendue) ou `ready` (prête pour un message).
+
+### Événements d'un flux
+
+| Événement | Contenu |
+|---|---|
+| `thread-id` | L'identifiant de la conversation, toujours en premier |
+| `response` | La réponse complète, en texte |
+| `needs-approval` | La liste JSON des appels demandés : `id`, `name`, `args` |
+| `done` | Ce flux est fini. Contenu : `response`, ou `approval` si la conversation attend ta décision |
+| `error` | Une panne, avec un message simple. Le flux se ferme sans `done` |
+
+Après une approbation, l'agent peut demander un autre outil : tu reçois alors un nouveau `needs-approval`.
+
+### Erreurs avant le flux
+
+| Statut | Cause |
+|---|---|
+| 400 | Corps invalide, message vide ou trop long, deux décisions pour le même appel |
+| 404 | Conversation inconnue |
+| 409 | Message pendant une attente, décision périmée ou incomplète, conversation déjà en cours |
+| 503 | Clé absente |
+
+Si deux requêtes arrivent presque ensemble, la seconde peut recevoir son refus dans un événement `error`. Dans tous les cas, un outil approuvé n'est exécuté qu'une fois.
+
+### Panne et départ du client
+
+- **Panne du modèle après une approbation :** l'outil a déjà tourné et son résultat est gardé. Envoie un nouveau message pour continuer. L'outil n'est pas rejoué.
+- **Client parti :** le tour en cours finit sur le serveur, outils déjà approuvés compris. Un outil non approuvé n'est jamais exécuté. Relis la conversation avec `/agent-state`.
+
+### Limites
+
+- Il n'y a pas d'authentification. L'identifiant de conversation n'est pas une autorisation : qui le connaît peut lire la conversation, la continuer et approuver des outils.
 - La mémoire est dans le programme : elle disparaît au redémarrage.
-- L'identifiant de fil n'est pas une autorisation. Qui le connaît peut lire et continuer la conversation.
 
 Les outils sont dans `lib/tools/`. Les bornes du profil (âge, poids, taille, activité) sont dans `lib/tools/types.ts`. Elles écartent les erreurs de saisie, ce ne sont pas des seuils médicaux.
 
