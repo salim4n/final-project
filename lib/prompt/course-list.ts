@@ -1,40 +1,20 @@
-export const generateCourseList = (mealPlan: string[]) => {
-    return `Generate an organized grocery list for the meal plan that have been generated
-            ${JSON.stringify(mealPlan)}
+import type { GroceryList } from "../tools/meals.js";
 
-            Organize the list by categories:
-            - Fruits and Vegetables
-            - Meat and Fish
-            - Dairy Products
-            - Starches and Grains
-            - Pantry
-            - Condiments and Spices
+export const groceryListExample: GroceryList = {
+  groceryList: {
+    fruitsEtLegumes: [{ name: "courgettes", quantity: 300, unit: "g" }],
+    viandesEtPoissons: [],
+    produitsLaitiers: [],
+    feculentsEtCereales: [{ name: "riz", quantity: 160, unit: "g" }],
+    epicerie: [],
+    condimentsEtEpices: [],
+  },
+};
 
-            For each ingredient, include:
-            - The required quantity
-            - The appropriate unit of measure
+export const COURSE_LIST_PROMPT = `Tu écris une liste de courses, en français, à partir des repas du message suivant.
+- Prends seulement les ingrédients de ces repas, et additionne ceux qui reviennent.
+- Range chaque article dans une des six catégories. Une catégorie sans article reste une liste vide.
+- "quantity" est un nombre, sans guillemets.
 
-            You must respond ONLY with a valid JSON strictly following this structure:
-            {{
-              "groceryList": {{
-                "fruitsEtLegumes": [
-                  {{ "name": "ingredient name", "quantity": "number", "unit": "unit" }}
-                ],
-                "viandesEtPoissons": [
-                  {{ "name": "ingredient name", "quantity": "number", "unit": "unit" }}
-                ],
-                "produitsLaitiers": [
-                  {{ "name": "ingredient name", "quantity": "number", "unit": "unit" }}
-                ],
-                "feculentsEtCereales": [
-                  {{ "name": "ingredient name", "quantity": "number", "unit": "unit" }}
-                ],
-                "epicerie": [
-                  {{ "name": "ingredient name", "quantity": "number", "unit": "unit" }}
-                ],
-                "condimentsEtEpices": [
-                  {{ "name": "ingredient name", "quantity": "number", "unit": "unit" }}
-                ]
-		}}
-		}}`
-}
+Réponds seulement avec un objet JSON de cette forme (les valeurs sont des exemples) :
+${JSON.stringify(groceryListExample)}`;

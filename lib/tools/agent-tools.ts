@@ -1,222 +1,76 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { Gender, MacronutrientRatios, Objective, Preset, Profile } from "./types.js";
-import { calculMetabolism, calculRepartition, calculNutrition, callLLM } from "./lib.js";
-import { generateCourseList } from "../prompt/course-list.js";
-import { generateDailyMeals } from "../prompt/daily-meals.js";
+import { GROCERY_PRESET, MEALS_PRESET } from "../config/presets.js";
+import { COURSE_LIST_PROMPT } from "../prompt/course-list.js";
+import { DAILY_MEALS_PROMPT } from "../prompt/daily-meals.js";
+import { askJson } from "./ask-json.js";
+import { calculMetabolism, calculNutrition, calculRepartition } from "./lib.js";
+import { checkDailyMeals, checkGroceryList, DailyMeals, DailyMealsInput, DIET_WARNING, GroceryList, GroceryListInput } from "./meals.js";
+import { Calories, HeightCm, Objective, Profile, WeightKg } from "./types.js";
 
-// Metabolism tool
-const MetabolismParams = z.object({
-    gender: Gender,
-    age: z.number().int().positive(),
-    weight: z.number().positive(),
-    height: z.number().positive(),
-  });
-  
-  export const calculMetabolismTool = tool(
-    async (input: unknown) => {
-      const params = MetabolismParams.parse(input);
-      const calories = calculMetabolism(params.gender, params.age, params.weight, params.height);
-      return { calories: Math.round(calories) };
-    },
-    {
-      name: "calculMetabolism",
-      description: "Calculate basal metabolism (kcal) from gender, age, weight, height.",
-      schema: MetabolismParams,
-    }
-  );
-  
-  // Repartition tool
-  const RepartitionParams = z.object({
-    objective: Objective,
-    calories: z.number().positive(),
-  });
-  
-  export const calculRepartitionTool = tool(
-    async (input: unknown) => {
-      const params = RepartitionParams.parse(input);
-      const result = calculRepartition(params.objective, params.calories);
-      // Ensure shape matches schema
-      return MacronutrientRatios.parse(result);
-    },
-    {
-      name: "calculRepartition",
-      description: "Compute macronutrient repartition (grams) from objective and calories.",
-      schema: RepartitionParams,
-    }
-  );
-  
-  // Full nutrition tool
-  export const calculNutritionTool = tool(
-    async (input: unknown) => {
-      const profile = Profile.parse(input);
-      const result = calculNutrition(profile);
-      return MacronutrientRatios.parse(result);
-    },
-    {
-      name: "calculNutrition",
-      description: "Compute full macronutrient distribution from a complete user profile.",
-      schema: Profile,
-    }
-  );
+// `schema` sert deux fois : le modèle y lit les arguments attendus, et LangChain refuse une entrée invalide
+// avant d'exécuter la fonction.
 
-  const BmiParams = z.object({
-    weightKg: z.number().positive(),
-    heightCm: z.number().positive(),
-  });
-  const BmiResult = z.object({
-    bmi: z.number(),
-    category: z.enum(["underweight", "normal", "overweight", "obese"]),
-  });
+export const calculBmiTool = tool(
+  async ({ weightKg, heightCm }) => {
+    const h = heightCm / 100;
+    const bmi = weightKg / (h * h);
+    let category = "obese";
+    if (bmi < 18.5) category = "underweight";
+    else if (bmi < 25) category = "normal";
+    else if (bmi < 30) category = "overweight";
+    return { bmi, category };
+  },
+  {
+    name: "calculBmi",
+    description: "Calcule l'IMC et sa catégorie à partir du poids et de la taille.",
+    schema: z.object({ weightKg: WeightKg, heightCm: HeightCm }),
+  },
+);
 
-  export const calculBmiTool = tool(
-    async (input: unknown) => {
-      const params = BmiParams.parse(input);
-      const h = params.heightCm / 100;
-      const bmi = params.weightKg / (h * h);
-      let category: z.infer<typeof BmiResult>['category'];
-      if (bmi < 18.5) category = "underweight";
-      else if (bmi < 25) category = "normal";
-      else if (bmi < 30) category = "overweight";
-      else category = "obese";
-      return BmiResult.parse({ bmi, category });
-    },
-    {
-      name: "calculBmi",
-      description: "Compute BMI and category from weight (kg) and height (cm).",
-      schema: BmiParams,
-    }
-  );
+export const calculMetabolismTool = tool(
+  async ({ gender, age, weight, height }) => ({ calories: Math.round(calculMetabolism(gender, age, weight, height)) }),
+  {
+    name: "calculMetabolism",
+    description: "Calcule le métabolisme de base (kcal par jour) à partir du sexe, de l'âge, du poids et de la taille.",
+    schema: Profile.pick({ gender: true, age: true, weight: true, height: true }),
+  },
+);
 
-  const callLLMParams = z.object({
-    prompt: z.string(),
-    preset: Preset,
-  });
+export const calculRepartitionTool = tool(async ({ objective, calories }) => calculRepartition(objective, calories), {
+  name: "calculRepartition",
+  description: "Répartit des calories en protéines, lipides et glucides (grammes) selon l'objectif.",
+  schema: z.object({ objective: Objective, calories: Calories }),
+});
 
-  const callLLMResult = z.object({
-    response: z.string(),
-  });
+export const calculNutritionTool = tool(async (profile) => calculNutrition(profile), {
+  name: "calculNutrition",
+  description: "Calcule les calories et la répartition complète à partir d'un profil complet.",
+  schema: Profile,
+});
 
-  export const callLLMTool = tool(
-    async (input: unknown) => {
-      const params = callLLMParams.parse(input);
-      const result = await callLLM(params.prompt, params.preset);
-      return callLLMResult.parse({ response: result });
-    },
-    {
-      name: "callLLM",
-      description: "Call LLM with a given prompt and preset.",
-      schema: callLLMParams,
-    }
-  );
+// Les deux outils suivants appellent eux-mêmes un modèle. Leur réponse est contrôlée avant de revenir à l'agent.
 
-  // Generate grocery list from meal plan
-  const generateGroceryListParams = z.object({
-    mealPlan: z.array(z.string()),
-    preset: Preset,
-  });
-  
-  const GroceryItemSchema = z.object({
-    name: z.string(),
-    quantity: z.union([z.string(), z.number()]).transform(val => String(val)),
-    unit: z.string()
-  });
+export const generateDailyMealsTool = tool(
+  async (input) => {
+    const meals = await askJson(DAILY_MEALS_PROMPT, input, MEALS_PRESET, {
+      schema: DailyMeals,
+      check: (value) => checkDailyMeals(value, input),
+    });
+    return { ...meals, warning: DIET_WARNING };
+  },
+  {
+    name: "generateDailyMeals",
+    description: "Propose les repas d'une journée à partir des calories, des macronutriments, du régime et des intolérances.",
+    schema: DailyMealsInput,
+  },
+);
 
-  const generateGroceryListResult = z.object({
-    groceryList: z.object({
-      fruitsEtLegumes: z.array(GroceryItemSchema),
-      viandesEtPoissons: z.array(GroceryItemSchema),
-      produitsLaitiers: z.array(GroceryItemSchema),
-      feculentsEtCereales: z.array(GroceryItemSchema),
-      epicerie: z.array(GroceryItemSchema),
-      condimentsEtEpices: z.array(GroceryItemSchema)
-    })
-  });
-
-  export const generateGroceryListTool = tool(
-    async (input: unknown) => {
-      const params = generateGroceryListParams.parse(input);
-      const prompt = generateCourseList(params.mealPlan);
-      const result = await callLLM(prompt, params.preset);
-      
-      try {
-        // Clean the result to remove markdown code blocks if present
-        const cleanedResult = result.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-        const parsedResult = JSON.parse(cleanedResult);
-        return generateGroceryListResult.parse(parsedResult);
-      } catch (error) {
-        throw new Error(`Failed to parse LLM response as JSON: ${error}`);
-      }
-    },
-    {
-      name: "generateGroceryList",
-      description: "Generate an organized grocery list from a meal plan using LLM.",
-      schema: generateGroceryListParams,
-    }
-  );
-
-  // Generate daily meals plan
-  const generateDailyMealsParams = z.object({
-    mealsAlreadyUsed: z.array(z.string()),
-    totalCalories: z.number().positive(),
-    proteinRatio: z.number().positive(),
-    carbohydrateRatio: z.number().positive(),
-    fatRatio: z.number().positive(),
-    dietType: z.string(),
-    intolerances: z.array(z.string()),
-    includeBreakfast: z.boolean(),
-    preset: Preset,
-  });
-
-  const MealSchema = z.object({
-    name: z.string(),
-    description: z.string(),
-    calories: z.string(),
-    macros: z.object({
-      protein: z.string(),
-      carbs: z.string(),
-      fats: z.string()
-    }),
-    ingredients: z.array(z.string())
-  });
-
-  const generateDailyMealsResult = z.object({
-    dailyPlan: z.object({
-      breakfast: MealSchema.optional(),
-      lunch: MealSchema,
-      dinner: MealSchema,
-      snack: MealSchema.optional()
-    })
-  });
-
-  export const generateDailyMealsTool = tool(
-    async (input: unknown) => {
-      const params = generateDailyMealsParams.parse(input);
-      const prompt = generateDailyMeals(
-        params.mealsAlreadyUsed,
-        params.totalCalories,
-        params.proteinRatio,
-        params.carbohydrateRatio,
-        params.fatRatio,
-        params.dietType,
-        params.intolerances,
-        params.includeBreakfast
-      );
-      
-      const result = await callLLM(prompt, params.preset);
-      
-      try {
-        // Clean the result to remove markdown code blocks if present
-        const cleanedResult = result.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-        const parsedResult = JSON.parse(cleanedResult);
-        return generateDailyMealsResult.parse(parsedResult);
-      } catch (error) {
-        throw new Error(`Failed to parse LLM response as JSON: ${error}`);
-      }
-    },
-    {
-      name: "generateDailyMeals",
-      description: "Generate a complete daily meal plan with breakfast, lunch, dinner and optional snack based on nutritional goals and dietary restrictions.",
-      schema: generateDailyMealsParams,
-    }
-  );
+export const generateGroceryListTool = tool(
+  async (input) => askJson(COURSE_LIST_PROMPT, input, GROCERY_PRESET, { schema: GroceryList, check: checkGroceryList }),
+  {
+    name: "generateGroceryList",
+    description: "Écrit la liste de courses de repas déjà choisis, rangée par catégories.",
+    schema: GroceryListInput,
+  },
+);
