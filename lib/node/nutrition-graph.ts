@@ -1,32 +1,13 @@
-import { StateGraph, START, END, Annotation } from "@langchain/langgraph";
-import type { ProfileType, MacroType, WeeklyMealPlanType, GroceryListType, FinalResponseType } from "./types.js";
-import { calculateMacrosNode } from "./nodes/calculate-macros.js";
-import { generateWeeklyMealsNode } from "./nodes/generate-weekly-meals.js";
-import { generateGroceryListNode } from "./nodes/generate-grocery-list.js";
+import { END, START, StateGraph } from "@langchain/langgraph";
 import { assembleFinalResponseNode } from "./nodes/assemble-final-response.js";
+import { calculateMacrosNode } from "./nodes/calculate-macros.js";
+import { generateGroceryListNode } from "./nodes/generate-grocery-list.js";
+import { generateWeeklyMealsNode } from "./nodes/generate-weekly-meals.js";
+import { NutritionState } from "./state.js";
 
-/**
- * Creates a nutrition planning graph that processes a user profile through multiple stages:
- * 1. Calculate macronutrient requirements
- * 2. Generate weekly meal plan (7 days in parallel)
- * 3. Create comprehensive grocery list for the week
- * 4. Assemble final structured response
- * 
- * Features:
- * - Parallel generation of 7 daily meal plans for optimal performance
- * - Comprehensive weekly grocery list organized by categories
- * - Meal variety across the week to avoid repetition
- * - Complete nutritional planning with macronutrient tracking
- * - Clean separation of concerns with individual node files
- */
+// L'ordre est fixé ici, par le code. Avec l'agent, c'est le modèle qui choisit la suite.
 export function createNutritionPlanningGraph() {
-    const graph = new StateGraph(Annotation.Root({
-        input: Annotation<ProfileType>(),
-        macroRatio: Annotation<MacroType | undefined>(),
-        weeklyMealPlan: Annotation<WeeklyMealPlanType | undefined>(),
-        groceryList: Annotation<GroceryListType | undefined>(),
-        finalResponse: Annotation<FinalResponseType | undefined>(),
-    }))
+  return new StateGraph(NutritionState)
     .addNode("calculateMacros", calculateMacrosNode)
     .addNode("generateWeeklyMeals", generateWeeklyMealsNode)
     .addNode("generateGroceryList", generateGroceryListNode)
@@ -35,7 +16,6 @@ export function createNutritionPlanningGraph() {
     .addEdge("calculateMacros", "generateWeeklyMeals")
     .addEdge("generateWeeklyMeals", "generateGroceryList")
     .addEdge("generateGroceryList", "assembleFinalResponse")
-    .addEdge("assembleFinalResponse", END);
-
-    return graph;
+    .addEdge("assembleFinalResponse", END)
+    .compile();
 }

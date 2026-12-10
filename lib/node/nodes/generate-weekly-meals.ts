@@ -1,64 +1,43 @@
-import { generateDailyMealsTool } from "../../tools/agent-tools.js";
-import type { ProfileType, MacroType, WeeklyMealPlanType } from "../types.js";
+import type { LangGraphRunnableConfig } from "@langchain/langgraph";
+import { createDailyMeals } from "../../tools/generate.js";
+import { splitIntolerances } from "../../tools/types.js";
+import { need, planError, type NutritionStateType } from "../state.js";
+import { DAYS, WeeklyMealPlanSchema } from "../types.js";
 
-/**
- * Node that generates a complete weekly meal plan with parallel processing
- */
-export async function generateWeeklyMealsNode(state: { 
-    input: ProfileType; 
-    macroRatio: MacroType | undefined; 
-}): Promise<{ weeklyMealPlan: WeeklyMealPlanType }> {
-    console.log("🍽️ Generating weekly meal plan with macros:", state.macroRatio);
-    
-    if (!state.macroRatio) {
-        throw new Error("Macronutrients not calculated yet");
-    }
+// Nœud 2 : sept appels au modèle en parallèle, un par jour
+export async function generateWeeklyMealsNode({ input, macroRatio }: NutritionStateType, config: LangGraphRunnableConfig) {
+  const macros = need(macroRatio, "macroRatio");
+  const stop = new AbortController();
+  const signal = config.signal ? AbortSignal.any([stop.signal, config.signal]) : stop.signal;
+  const failures: { label: string; error: unknown }[] = [];
 
+  const generateDay = async ([day, { label, theme }]: [string, { label: string; theme: string }]) => {
+    const start = performance.now();
     try {
-        const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-        const dayNames = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-        
-        console.log("🚀 Starting parallel generation of 7 daily meal plans...");
-        
-        // Generate all 7 days in parallel
-        const mealPromises = days.map(async (day, index) => {
-            console.log(`📅 Generating meals for ${dayNames[index]}...`);
-            
-            // Use previously generated meals to avoid repetition
-            const mealsAlreadyUsed: string[] = [];
-            
-            const mealParams = {
-                mealsAlreadyUsed,
-                totalCalories: state.macroRatio!.calories,
-                proteinRatio: state.macroRatio!.protein,
-                carbohydrateRatio: state.macroRatio!.carbohydrates,
-                fatRatio: state.macroRatio!.fat,
-                dietType: state.input.dietType,
-                intolerances: state.input.intolerances ? [state.input.intolerances] : [],
-                includeBreakfast: true
-            };
-
-            const result = await generateDailyMealsTool.invoke(mealParams);
-            console.log(`✅ ${dayNames[index]} meal plan generated`);
-            
-            return { day, dailyPlan: result.dailyPlan };
-        });
-
-        // Wait for all days to complete
-        const dailyResults = await Promise.all(mealPromises);
-        
-        // Assemble the weekly plan
-        const weeklyMealPlan: WeeklyMealPlanType = {} as WeeklyMealPlanType;
-        
-        dailyResults.forEach(({ day, dailyPlan }) => {
-            (weeklyMealPlan as any)[day] = dailyPlan;
-        });
-
-        console.log("✅ Complete weekly meal plan generated!");
-        return { weeklyMealPlan };
-        
+      const request = {
+        totalCalories: macros.calories,
+        proteinGrams: macros.protein,
+        carbohydrateGrams: macros.carbohydrates,
+        fatGrams: macros.fat,
+        dietType: input.dietType,
+        intolerances: splitIntolerances(input.intolerances),
+        includeBreakfast: true,
+        mealsAlreadyUsed: [], // les jours partent ensemble : aucun ne connaît les plats des autres
+        theme: `${label}, ${theme}`,
+      };
+      const { dailyPlan } = await createDailyMeals(request, signal);
+      config.writer?.({ day: label, ms: performance.now() - start }); // pour suivre l'avancement
+      return [day, dailyPlan];
     } catch (error) {
-        console.error("❌ Error generating weekly meals:", error);
-        throw error;
+      failures.push({ label, error });
+      stop.abort(); // un jour manque, le plan est perdu : on arrête les autres appels au lieu de les payer pour rien
+      return [day, undefined];
     }
+  };
+
+  // Aucune de ces promesses ne rejette : quand on continue, tous les appels sont finis ou arrêtés
+  const days = await Promise.all(Object.entries(DAYS).map(generateDay));
+  if (config.signal?.aborted) throw new Error("Demande annulée");
+  if (failures.length > 0) throw planError(failures[0].label, failures[0].error); // la première est la cause, les autres suivent l'arrêt
+  return { weeklyMealPlan: WeeklyMealPlanSchema.parse(Object.fromEntries(days)) };
 }
