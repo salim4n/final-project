@@ -1,87 +1,45 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { Gender, MacronutrientRatios, Objective, Profile } from "./types.js";
-import { calculMetabolism, calculRepartition, calculNutrition } from "./lib.js";
+import { calculMetabolism, calculNutrition, calculRepartition } from "./lib.js";
+import { Calories, HeightCm, Objective, Profile, WeightKg } from "./types.js";
 
-// Metabolism tool
-const MetabolismParams = z.object({
-    gender: Gender,
-    age: z.number().int().positive(),
-    weight: z.number().positive(),
-    height: z.number().positive(),
-  });
-  
-  export const calculMetabolismTool = tool(
-    async (input: unknown) => {
-      const params = MetabolismParams.parse(input);
-      const calories = calculMetabolism(params.gender, params.age, params.weight, params.height);
-      return { calories: Math.round(calories) };
-    },
-    {
-      name: "calculMetabolism",
-      description: "Calculate basal metabolism (kcal) from gender, age, weight, height.",
-      schema: MetabolismParams,
-    }
-  );
-  
-  // Repartition tool
-  const RepartitionParams = z.object({
-    objective: Objective,
-    calories: z.number().positive(),
-  });
-  
-  export const calculRepartitionTool = tool(
-    async (input: unknown) => {
-      const params = RepartitionParams.parse(input);
-      const result = calculRepartition(params.objective, params.calories);
-      // Ensure shape matches schema
-      return MacronutrientRatios.parse(result);
-    },
-    {
-      name: "calculRepartition",
-      description: "Compute macronutrient repartition (grams) from objective and calories.",
-      schema: RepartitionParams,
-    }
-  );
-  
-  // Full nutrition tool
-  export const calculNutritionTool = tool(
-    async (input: unknown) => {
-      const profile = Profile.parse(input);
-      const result = calculNutrition(profile);
-      return MacronutrientRatios.parse(result);
-    },
-    {
-      name: "calculNutrition",
-      description: "Compute full macronutrient distribution from a complete user profile.",
-      schema: Profile,
-    }
-  );
+// `schema` sert deux fois : le modèle y lit les arguments attendus, et LangChain refuse une entrée invalide
+// avant d'exécuter la fonction.
 
-  const BmiParams = z.object({
-    weightKg: z.number().positive(),
-    heightCm: z.number().positive(),
-  });
-  const BmiResult = z.object({
-    bmi: z.number(),
-    category: z.enum(["underweight", "normal", "overweight", "obese"]),
-  });
+export const calculBmiTool = tool(
+  async ({ weightKg, heightCm }) => {
+    const h = heightCm / 100;
+    const bmi = weightKg / (h * h);
+    let category = "obese";
+    if (bmi < 18.5) category = "underweight";
+    else if (bmi < 25) category = "normal";
+    else if (bmi < 30) category = "overweight";
+    return { bmi, category };
+  },
+  {
+    name: "calculBmi",
+    description: "Calcule l'IMC et sa catégorie à partir du poids et de la taille.",
+    schema: z.object({ weightKg: WeightKg, heightCm: HeightCm }),
+  },
+);
 
-  export const calculBmiTool = tool(
-    async (input: unknown) => {
-      const params = BmiParams.parse(input);
-      const h = params.heightCm / 100;
-      const bmi = params.weightKg / (h * h);
-      let category: z.infer<typeof BmiResult>['category'];
-      if (bmi < 18.5) category = "underweight";
-      else if (bmi < 25) category = "normal";
-      else if (bmi < 30) category = "overweight";
-      else category = "obese";
-      return BmiResult.parse({ bmi, category });
-    },
-    {
-      name: "calculBmi",
-      description: "Compute BMI and category from weight (kg) and height (cm).",
-      schema: BmiParams,
-    }
-  );
+export const calculMetabolismTool = tool(
+  async ({ gender, age, weight, height }) => ({ calories: Math.round(calculMetabolism(gender, age, weight, height)) }),
+  {
+    name: "calculMetabolism",
+    description: "Calcule le métabolisme de base (kcal par jour) à partir du sexe, de l'âge, du poids et de la taille.",
+    schema: Profile.pick({ gender: true, age: true, weight: true, height: true }),
+  },
+);
+
+export const calculRepartitionTool = tool(async ({ objective, calories }) => calculRepartition(objective, calories), {
+  name: "calculRepartition",
+  description: "Répartit des calories en protéines, lipides et glucides (grammes) selon l'objectif.",
+  schema: z.object({ objective: Objective, calories: Calories }),
+});
+
+export const calculNutritionTool = tool(async (profile) => calculNutrition(profile), {
+  name: "calculNutrition",
+  description: "Calcule les calories et la répartition complète à partir d'un profil complet.",
+  schema: Profile,
+});
